@@ -3,9 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 
-// Execute the exact JavaScript shipped in the Swift literal, with a small media/DOM fixture.
-const swift = readFileSync(new URL('../Sources/ytZoom/PlaybackScript.swift', import.meta.url), 'utf8');
-const source = swift.match(/static let source = """\n([\s\S]*?)\n    """/)[1];
+const source = readFileSync(new URL('../src/playback.js', import.meta.url), 'utf8');
 function page(host = 'www.youtube.com', options = {}) {
   const listeners = new Map(), styles = new Map();
   const stats = { queries: 0, previewScans: 0, styleWrites: 0, appearanceWrites: 0 };

@@ -1,6 +1,6 @@
 # ytZoom
 
-**ytZoom** is an experimental lightweight macOS desktop client for YouTube. It wraps YouTube in a native SwiftUI window using Apple's WebKit, without bundling Electron or a Chromium runtime.
+**ytZoom** is an experimental lightweight macOS desktop client for YouTube. It wraps YouTube in a native Rust and AppKit window using Apple's WebKit, without bundling Electron or a Chromium runtime.
 
 The project explores whether avoiding a full standalone browser framework and reducing unnecessary website animation can offer a leaner experience. No particular CPU, RAM, or battery-life savings are guaranteed.
 
@@ -21,7 +21,7 @@ The project explores whether avoiding a full standalone browser framework and re
 - Three display modes: **Balanced**, **Eco**, and **Compatibility**
 - Keyboard shortcuts: Command-L, Command-R, Command-[, Command-], Command-P (play/pause), and Command-Left/Right (seek)
 - Intel macOS 13 Ventura and newer
-- No third-party application dependencies
+- Rust dependencies are linked at build time. The installed app uses the system WebKit runtime.
 
 ### Performance modes
 
@@ -53,24 +53,24 @@ The app is ad-hoc signed, **not Developer ID signed or notarized**. macOS may in
 
 The [GitHub Actions workflow](.github/workflows/build-macos.yml) builds on a hosted Intel macOS runner and publishes a downloadable application ZIP after a successful build.
 
-Source files are in Sources/ytZoom. Developers with a compatible Swift toolchain and macOS SDK can build using the following command:
+Install stable Rust with Cargo and Apple Command Line Tools on macOS. Build, test, ad-hoc sign and package for the current Mac with
 
-    swift build --configuration release --arch x86_64
+    bash scripts/package.sh
 
 ## Architecture
 
-- SwiftUI provides the desktop toolbar, modes, navigation, and search.
+- Rust calls AppKit to provide the desktop toolbar, modes, navigation, and search.
 - WebKit loads the standard YouTube website in one persistent web view.
 - Standard WebKit website storage preserves cookies and preferences.
-- Native navigation state is coalesced into one snapshot. Loading-progress updates affect only a small progress view.
-- Immutable integration scripts and serialized settings are cached. Unchanged settings do not touch the DOM.
+- Navigation changes are coalesced on the main run loop. Progress updates go directly to the progress indicator.
+- The main integration script is cached. Configuration is installed when the view is created or preferences change. Unchanged settings do not touch the DOM.
 - Main-player references and playback-state messages are cached/deduplicated; no media polling is used.
 - The Home control tries YouTube's existing link for client-side navigation, with a bounded full-load fallback.
 - Playback integration uses media and navigation events without polling. Watch-page controls use a filtered discovery observer and bounded startup retries for at most 10 seconds, confirming the requested layout before stopping. Scoped attribute observation handles reused player elements; only chat observation remains after the layout is confirmed.
 - Small document-start configuration scripts initialize cached integration scripts for future navigation.
-- A weak script-message handler prevents the content controller from retaining the browser coordinator.
+- A single main-thread delegate handles menus, navigation, and playback messages. The app window stays separate from WebKit’s fullscreen window.
 - Instruments signposts record navigation, unload, and resume without URLs or browsing data.
-- Teardown stops playback/loading and removes KVO, notification observers, and user scripts.
+- Teardown stops playback/loading and removes key-value observers, message handlers, and user scripts.
 
 ## Validation
 
@@ -78,11 +78,11 @@ Run the dependency-free playback regression tests with Node.js 22 or newer:
 
     node --test Tests/*.test.mjs
 
-The tests execute the JavaScript embedded in the Swift source and cover preview pausing, style cleanup, speed persistence across media replacement, background pause behavior, seeking boundaries, chat consent, theatre/miniplayer transitions, delayed controls, and script lifecycle. They use DOM/media fixtures; they do not validate the live YouTube website or native window behavior. The Verify workflow also runs Swift tests for idle/restore policies, compiles the preview rule in WebKit, and executes playback integration inside a native WKWebView fixture before packaging the Intel app.
+The tests execute the JavaScript embedded in the Rust executable and cover preview pausing, style cleanup, speed persistence across media replacement, background pause behavior, seeking boundaries, chat consent, theatre/miniplayer transitions, delayed controls, and script lifecycle. They use DOM/media fixtures; they do not validate the live YouTube website or native window behavior. The Verify workflow also runs Rust tests for idle/restore policies, compiles the preview rule in WebKit, and executes playback integration inside a native WKWebView fixture before packaging the Intel app.
 
-Native fullscreen checks verify that the Fullscreen API is enabled in WKWebView, window state follows the app window, and closing WebKit's separate fullscreen window does not stop playback in the app. Actual display transitions and live YouTube controls require device checks.
+The packaged app runs a local fixture with a nonpersistent WebKit store. It checks toolbar layout, fullscreen API availability, preview rules, playback settings, unload and recreation. Actual display transitions and live YouTube controls require device checks.
 
-Run native checks with `swift test --configuration release --arch x86_64` on a compatible macOS development host.
+Run policy checks with `cargo test --locked`. The Rust sources and page scripts are under `src/`. A small C adapter exposes Apple’s Instruments signpost macros.
 
 [Settings operation counts](Benchmarks/settings-operation-counts.json) compare version 0.1.1 and this version under 1,000 identical settings updates. The new implementation makes zero repeated player queries, preview scans, style lookups, or appearance changes in that fixture. This measures script operations, not real YouTube CPU, memory, or frame rate. Reproduce the current check with `node Benchmarks/playback.mjs`.
 

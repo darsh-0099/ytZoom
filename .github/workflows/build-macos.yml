@@ -21,45 +21,10 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Verify playback and native policies
-        run: |
-          node --test Tests/*.test.mjs
-          swift test --configuration release --arch x86_64
-
-      - name: Build release executable
-        run: |
-          set -euo pipefail
-          swift build --configuration release --arch x86_64
-          swift build --configuration release --arch x86_64 --show-bin-path > "$RUNNER_TEMP/binpath"
-
-      - name: Assemble and sign app
-        run: |
-          set -euo pipefail
-          BIN_DIR="$(cat "$RUNNER_TEMP/binpath")"
-          mkdir -p dist/ytZoom.app/Contents/MacOS
-          cp "$BIN_DIR/ytZoom" dist/ytZoom.app/Contents/MacOS/ytZoom
-          chmod +x dist/ytZoom.app/Contents/MacOS/ytZoom
-          cat > dist/ytZoom.app/Contents/Info.plist <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>CFBundleExecutable</key><string>ytZoom</string>
-            <key>CFBundleIdentifier</key><string>app.ytzoom.macos</string>
-            <key>CFBundleName</key><string>ytZoom</string>
-            <key>CFBundleDisplayName</key><string>ytZoom</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.2.1</string>
-            <key>CFBundleVersion</key><string>4</string>
-            <key>LSMinimumSystemVersion</key><string>13.0</string>
-            <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict></plist>
-          PLIST
-          plutil -lint dist/ytZoom.app/Contents/Info.plist
-          codesign --force --sign - dist/ytZoom.app
-          codesign --verify dist/ytZoom.app
-          ditto -c -k --keepParent dist/ytZoom.app dist/ytZoom-macOS-Intel.zip
-          unzip -t dist/ytZoom-macOS-Intel.zip
+      - name: Verify playback integration
+        run: node --test Tests/*.test.mjs
+      - name: Test Rust policies and package native WebKit app
+        run: bash scripts/package.sh
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -73,6 +38,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if ! gh release view v0.2.1 >/dev/null 2>&1; then
-            gh release create v0.2.1 dist/ytZoom-macOS-Intel.zip --target "$GITHUB_SHA" --title "ytZoom v0.2.1" --notes "Native app and YouTube player fullscreen, plus performance improvements, idle unloading, and position restoration (Intel macOS 13+). Ad-hoc signed and not notarized. See the README for installation and limitations."
+          if ! gh release view v0.3.0 >/dev/null 2>&1; then
+            gh release create v0.3.0 dist/ytZoom-macOS-Intel.zip --target "$GITHUB_SHA" --title "ytZoom v0.3.0" --notes "Rust desktop client with native WebKit playback, fullscreen, idle unloading and position restoration (Intel macOS 13+). Ad-hoc signed and not notarized. See the README for installation and limitations."
           fi

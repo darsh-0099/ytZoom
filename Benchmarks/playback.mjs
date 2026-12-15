@@ -25,7 +25,7 @@ function measure(source) {
 }
 const report = { scenario: '1000 identical settings updates after initialization',
   scope: 'DOM/media fixture operation counts; not live browser performance',
-  current: measure(extract('Sources/ytZoom/PlaybackScript.swift')) };
+  current: measure(readFileSync('src/playback.js', 'utf8')) };
 if (process.argv[2]) report.baseline = measure(extract(process.argv[2]));
 if (process.argv[3]) writeFileSync(process.argv[3], JSON.stringify(report, null, 2) + '\n');
 process.stdout.write(JSON.stringify(report, null, 2) + '\n');

@@ -3,9 +3,8 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const swift = readFileSync(new URL('../Sources/ytZoom/WatchPolicyScript.swift', import.meta.url), 'utf8');
-const source = swift.match(/static let source = """\n([\s\S]*?)\n    """/)[1];
-const bootstrap = swift.match(/static let bootstrap = """\n([\s\S]*?)\n    """/)[1];
+const source = readFileSync(new URL('../src/watch.js', import.meta.url), 'utf8');
+const bootstrap = readFileSync(new URL('../src/bootstrap.js', import.meta.url), 'utf8');
 function page(options = {}) {
   const listeners = new Map(), windowListeners = new Map(), observers = [], timers = new Map(), storage = new Map();
   const styles = new Map();
