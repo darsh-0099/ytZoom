@@ -2,7 +2,15 @@
   const host = location.hostname.toLowerCase();
   if (!(host === 'youtube.com' || host.endsWith('.youtube.com')) || window.__ytzoomWatch) return;
   const relevant = 'ytd-watch-flexy, ytd-live-chat-frame, #movie_player, .ytp-size-button, .ytp-miniplayer-button';
-  const videoID = () => location.pathname === '/watch' ? new URL(location.href).searchParams.get('v') : null;
+  let lastURL, cachedID;
+  const videoID = () => {
+    if (location.pathname !== '/watch') return null;
+    if (lastURL !== location.href) {
+      lastURL = location.href;
+      cachedID = new URL(lastURL).searchParams.get('v');
+    }
+    return cachedID;
+  };
   const isMini = () => !!document.querySelector(
     '#movie_player.ytp-player-minimized, ytd-miniplayer[active], ytd-app[miniplayer-is-active]');
   let currentID = null, preferMini = null, clickedMini = null, layoutApplied = false;
@@ -43,7 +51,7 @@
     button.click();
   };
   const bindChat = () => {
-    const next = document.querySelector('ytd-live-chat-frame');
+    const next = chat?.isConnected ? chat : document.querySelector('ytd-live-chat-frame');
     if (next !== chat) {
       releaseChat(); chat = next;
       if (chat) {
@@ -105,6 +113,7 @@
       chatAllowed = false; collapsePending = false;
       gateChat();
     }
+    if (!id) { releaseChat(); stopDiscovery(); return; }
     bindChat(); applyLayout();
     if (layoutApplied && chat) stopDiscovery();
   };
@@ -116,8 +125,16 @@
     if (!root) return;
     discovery = new MutationObserver(records => {
       // Ignore comment/recommendation churn unrelated to player/chat controls.
-      if (records.some(record => Array.from(record.addedNodes).some(node =>
-          node.nodeType === 1 && (node.matches(relevant) || node.querySelector(relevant))))) reconcile();
+      const selector = layoutApplied ? 'ytd-live-chat-frame' : relevant;
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.matches(selector) || (node.childElementCount && node.querySelector(selector))) {
+            reconcile();
+            return;
+          }
+        }
+      }
     });
     discovery.observe(root, { childList: true, subtree: true });
     discoveryTimer = setTimeout(stopDiscovery, 10000);
@@ -146,8 +163,14 @@
   document.addEventListener('yt-navigate-finish', discover);
   document.addEventListener('yt-player-updated', reconcile);
   document.addEventListener('yt-page-data-updated', reconcile);
-  document.addEventListener('loadedmetadata', reconcile, true);
-  document.addEventListener('play', reconcile, true);
+  const mediaChanged = event => {
+    if (location.pathname !== '/watch') return;
+    if (layoutApplied && chat?.isConnected && videoID() === currentID) return;
+    if (event.target?.closest && !event.target.closest('#movie_player')) return;
+    reconcile();
+  };
+  document.addEventListener('loadedmetadata', mediaChanged, true);
+  document.addEventListener('play', mediaChanged, true);
   window.addEventListener('pagehide', () => {
     try { sessionStorage.setItem('ytzoom.previousPlayer', JSON.stringify({ id: currentID, mini: isMini() })); } catch (_) {}
     stopDiscovery(); stopLayout(); releaseChat();

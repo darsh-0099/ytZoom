@@ -232,6 +232,11 @@ pub unsafe fn layout() {
     send![c.progress,setFrame:rect(0.,h-48.,w,5.)];
     send![c.resume,setFrame:rect(w/2.-80.,h/2.,160.,32.)];
     let mask: usize = msg_send![c.window, styleMask];
+    thread_local! {static FULL:Cell<Option<bool>>=const{Cell::new(None)};}
+    let full = mask & 16384 != 0;
+    if FULL.with(|f| f.replace(Some(full))) == Some(full) {
+        return;
+    }
     if mask & 16384 != 0 {
         symbol(
             c.full,
@@ -252,13 +257,26 @@ pub extern "C" fn resize(_: &Object, _: Sel, _: id) {
 pub unsafe fn status(s: &str) {
     send![ui().status,setStringValue:ns(s)]
 }
-unsafe fn checks(m: id) {
+pub unsafe fn restore_status() {
+    let label = obj![ui().mode, toolTip];
+    if !yes![obj![ui().status,stringValue],isEqualToString:label] {
+        send![ui().status,setStringValue:label];
+    }
+}
+pub unsafe fn page_state() {
+    let item = obj![ui().menu,itemWithTag:15isize];
+    send![item,setTitle:ns(if view()==nil{"Resume page"}else{"Unload page"})];
+    if view() != nil {
+        restore_status()
+    }
+}
+unsafe fn checks(m: id, speed: f64, delay: usize) {
     let n: isize = msg_send![m, numberOfItems];
     for i in 0..n {
         let it = obj![m,itemAtIndex:i];
         let sub = obj![it, submenu];
         if sub != nil {
-            checks(sub)
+            checks(sub, speed, delay)
         }
         let tag: isize = msg_send![it, tag];
         let on = match tag {
@@ -268,8 +286,8 @@ unsafe fn checks(m: id) {
                 send![it,setTitle:ns(if view()==nil{"Resume page"}else{"Unload page"})];
                 false
             }
-            20..=26 => RATES[(tag - 20) as usize] == rate(),
-            30..=60 => minutes() == (tag - 30) as usize,
+            20..=26 => RATES[(tag - 20) as usize] == speed,
+            30..=60 => delay == (tag - 30) as usize,
             _ => false,
         };
         send![it,setState:on as isize];
@@ -302,7 +320,7 @@ pub unsafe fn preferences() {
     send![c.mode,selectItemAtIndex:idx];
     send![c.mode,setToolTip:ns(label)];
     status(label);
-    checks(c.menu);
+    checks(c.menu, rate(), minutes());
 }
 pub extern "C" fn act(_: &Object, _: Sel, sender: id) {
     unsafe {
@@ -369,9 +387,13 @@ pub extern "C" fn act(_: &Object, _: Sel, sender: id) {
         }
         if matches!(tag, 6 | 13 | 14 | 17 | 20..=60) {
             preferences();
-            web::configure();
-            lifecycle::invalidate();
-            lifecycle::refresh();
+            if tag < 30 {
+                web::configure(tag == 17);
+            }
+            if tag == 13 || tag >= 30 {
+                lifecycle::invalidate();
+                lifecycle::refresh();
+            }
         }
     }
 }

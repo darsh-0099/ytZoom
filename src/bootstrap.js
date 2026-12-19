@@ -2,7 +2,10 @@
   const host = location.hostname.toLowerCase();
   if (!(host === 'youtube.com' || host.endsWith('.youtube.com'))) return;
   // Seed YouTube's own wide-player preference before its client initializes.
-  document.cookie = 'wide=1; path=/; SameSite=Lax; Secure';
+  if (!window.__ytzoomWide) {
+    document.cookie = 'wide=1; path=/; SameSite=Lax; Secure';
+    window.__ytzoomWide = true;
+  }
   const root = document.documentElement;
   if (!root || document.getElementById('ytzoom-chat-policy')) return;
   const style = document.createElement('style');

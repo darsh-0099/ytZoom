@@ -261,3 +261,25 @@ test('startup retries are bounded and navigation teardown cancels pending work',
 test('bootstrap seeds the native wide-player preference', () => {
   const p = page(); assert.match(p.document.cookie, /^wide=1;/);
 });
+
+test('settled media and search previews avoid document scans, then recover after chat replacement', () => {
+  const p = page();
+  p.chat.isConnected = true;
+  let queries = 0;
+  const query = p.document.querySelector;
+  p.document.querySelector = selector => { queries++; return query(selector); };
+  for (let i = 0; i < 1000; i++) p.emit('play');
+  assert.equal(queries, 0);
+  p.chat.isConnected = false;
+  p.setChat(false);
+  p.emit('yt-player-updated');
+  p.chat.toggleAttribute('collapsed', false);
+  p.setChat(true);
+  p.emit('loadedmetadata');
+  assert.equal(p.chat.hasAttribute('collapsed'), true);
+  p.setLocation('', '/results');
+  p.emit('yt-navigate-finish');
+  queries = 0;
+  for (let i = 0; i < 1000; i++) p.emit('loadedmetadata');
+  assert.equal(queries, 0);
+});

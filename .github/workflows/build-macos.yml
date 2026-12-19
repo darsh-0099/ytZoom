@@ -38,6 +38,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if ! gh release view v0.3.0 >/dev/null 2>&1; then
-            gh release create v0.3.0 dist/ytZoom-macOS-Intel.zip --target "$GITHUB_SHA" --title "ytZoom v0.3.0" --notes "Rust desktop client with native WebKit playback, fullscreen, idle unloading and position restoration (Intel macOS 13+). Ad-hoc signed and not notarized. See the README for installation and limitations."
+          if ! gh release view v0.3.1 >/dev/null 2>&1; then
+            gh release create v0.3.1 dist/ytZoom-macOS-Intel.zip --target "$GITHUB_SHA" --title "ytZoom v0.3.1" --notes "Rust desktop client with native WebKit playback, fullscreen, idle unloading and position restoration (Intel macOS 13+). Ad-hoc signed and not notarized. See the README for installation and limitations."
           fi

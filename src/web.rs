@@ -28,7 +28,6 @@ unsafe fn filter() {
         return;
     }
     let ctl = controller();
-    send![ctl, removeAllContentRuleLists];
     if mode() == "compatibility" && !testing() {
         return;
     }
@@ -81,13 +80,16 @@ unsafe fn scripts() -> String {
     send![ctl,addUserScript:integration];
     settings
 }
-pub unsafe fn configure() {
+pub unsafe fn configure(mode_changed: bool) {
     if view() != nil {
         let settings = scripts();
         eval(&format!(
             "{settings}window.__ytzoom?.configure(window.__ytzoomSettings)"
         ));
-        filter();
+        if mode_changed {
+            send![controller(), removeAllContentRuleLists];
+            filter();
+        }
     }
 }
 pub unsafe fn eval(s: &str) {
@@ -128,12 +130,28 @@ pub unsafe fn home() {
     }
     cancel_home();
     let token = HOME_ID.with(Cell::get);
-    eval("window.__ytzoom?.goHome()");
+    // Pages without a YouTube masthead need a direct navigation.
+    if !youtube(&original) {
+        load(HOME);
+        return;
+    }
+    let fallback_url = original.clone();
     lifecycle::after(0.75, move || {
-        if HOME_ID.with(Cell::get) == token && original == address() {
+        if HOME_ID.with(Cell::get) == token && fallback_url == address() {
             load(HOME)
         }
     });
+    let result = ConcreteBlock::new(move |ok: id, _: id| {
+        if HOME_ID.with(Cell::get) != token || original != address() {
+            return;
+        }
+        if !yes![ok, boolValue] {
+            load(HOME);
+            return;
+        }
+    })
+    .copy();
+    send![view(),evaluateJavaScript:ns("window.__ytzoom?.goHome()") completionHandler:&*result];
 }
 pub unsafe fn load(s: &str) {
     cancel_home();
@@ -152,38 +170,50 @@ pub unsafe fn create() {
     if view() != nil {
         return;
     }
+    attach(allocate(ui().delegate));
+}
+pub unsafe fn allocate(delegate: id) -> id {
     trace_event(3);
-    let c = ui();
     let cfg = obj![class!(WKWebViewConfiguration), new];
     send![obj![cfg,preferences],setElementFullscreenEnabled:YES];
     if testing() {
         send![cfg,setWebsiteDataStore:obj![class!(WKWebsiteDataStore),nonPersistentDataStore]];
     }
     let ctl = obj![cfg, userContentController];
-    send![ctl,addScriptMessageHandler:c.delegate name:ns("ytzoomLifecycle")];
-    let root = obj![c.window, contentView];
-    let bounds: NSRect = msg_send![root, bounds];
-    let v = obj![obj![class!(WKWebView),alloc],initWithFrame:rect(0.,24.,bounds.size.width,bounds.size.height-72.) configuration:cfg];
+    send![ctl,addScriptMessageHandler:delegate name:ns("ytzoomLifecycle")];
+    let v =
+        obj![obj![class!(WKWebView),alloc],initWithFrame:rect(0.,24.,1180.,688.) configuration:cfg];
     send![cfg, release];
     VIEW.with(|w| w.set(v));
+    send![v,setNavigationDelegate:delegate];
+    send![v,setUIDelegate:delegate];
+    scripts();
+    filter();
+    // Submit the first request before constructing the toolbar. WebKit delivers
+    // navigation callbacks on the main run loop, after the window is attached.
+    if testing() {
+        let _ = obj![v,loadHTMLString:ns("<html><body><div id='movie_player'><video></video></div></body></html>") baseURL:obj![class!(NSURL),URLWithString:ns("https://www.youtube.com/watch?v=fixture")]];
+    } else {
+        load(&address());
+    }
+    v
+}
+pub unsafe fn attach(v: id) {
+    let c = ui();
+    let root = obj![c.window, contentView];
+    let bounds: NSRect = msg_send![root, bounds];
+    send![v,setFrame:rect(0.,24.,bounds.size.width,bounds.size.height-72.)];
+
     send![v,setAutoresizingMask:18usize];
-    send![v,setNavigationDelegate:c.delegate];
-    send![v,setUIDelegate:c.delegate];
+
     send![v,setAllowsBackForwardNavigationGestures:YES];
     send![root,addSubview:v];
     send![c.resume,setHidden:YES];
     for key in KEYS {
         send![v,addObserver:c.delegate forKeyPath:ns(key) options:0usize context:std::ptr::null_mut::<std::ffi::c_void>()];
     }
-    scripts();
-    filter();
-    ui::preferences();
+    ui::page_state();
     update();
-    if testing() {
-        let _ = obj![v,loadHTMLString:ns("<html><body><div id='movie_player'><video></video></div></body></html>") baseURL:obj![class!(NSURL),URLWithString:ns("https://www.youtube.com/watch?v=fixture")]];
-    } else {
-        load(&address());
-    }
 }
 pub unsafe fn destroy() {
     let v = view();
@@ -210,7 +240,7 @@ pub unsafe fn destroy() {
     send![v, removeFromSuperview];
     send![v, release];
     send![c.resume,setHidden:NO];
-    ui::preferences();
+    ui::page_state();
     update();
     ui::status("Page unloaded · Resume restores the address and saved position. History resets.");
 }
@@ -218,11 +248,24 @@ unsafe fn update() {
     let c = ui();
     let v = view();
     if obj![c.bar, currentEditor] == nil {
-        send![c.bar,setStringValue:ns(&address())];
+        let url = obj![obj![v, URL], absoluteString];
+        let value = if url == nil { ns(&address()) } else { url };
+        if !yes![obj![c.bar,stringValue],isEqualToString:value] {
+            send![c.bar,setStringValue:value];
+        }
     }
-    send![c.back,setEnabled:yes![v,canGoBack] as BOOL];
-    send![c.forward,setEnabled:yes![v,canGoForward] as BOOL];
-    send![c.progress,setHidden:(!yes![v,isLoading]) as BOOL];
+    for (button, enabled) in [
+        (c.back, yes![v, canGoBack]),
+        (c.forward, yes![v, canGoForward]),
+    ] {
+        if yes![button, isEnabled] != enabled {
+            send![button,setEnabled:enabled as BOOL];
+        }
+    }
+    let loading = yes![v, isLoading];
+    if yes![c.progress, isHidden] == loading {
+        send![c.progress,setHidden:(!loading) as BOOL];
+    }
 }
 pub extern "C" fn observe(_: &Object, _: Sel, k: id, v: id, _: id, _: *mut std::ffi::c_void) {
     unsafe {
@@ -253,7 +296,7 @@ pub extern "C" fn start(_: &Object, _: Sel, v: id, _: id) {
         if v == view() {
             trace_event(1);
             lifecycle::navigation();
-            ui::preferences()
+            ui::restore_status()
         }
     }
 }

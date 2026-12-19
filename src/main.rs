@@ -217,6 +217,8 @@ fn main() {
         let a = app();
         let _: BOOL = msg_send![a,setActivationPolicy:if test{2isize}else{0isize}];
         let d = delegate();
+        // Start WebKit process initialization while AppKit builds the controls.
+        let browser = web::allocate(d);
         let controls = ui::build(d);
         UI.with(|u| u.set(Some(controls)));
         send![a,setDelegate:d];
@@ -227,7 +229,7 @@ fn main() {
             send![controls.window,makeKeyAndOrderFront:nil];
             send![a,activateIgnoringOtherApps:YES];
         }
-        web::create();
+        web::attach(browser);
         if test {
             lifecycle::after(30., || {
                 eprintln!("WebKit fixture timeout");

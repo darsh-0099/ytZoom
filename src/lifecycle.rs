@@ -105,9 +105,11 @@ pub unsafe fn refresh() {
         }
         send![v,setAllMediaPlaybackSuspended:suspend as BOOL completionHandler:nil];
     }
+    if !background {
+        return;
+    }
     let delay = minutes();
-    if !background
-        || delay == 0
+    if delay == 0
         || PLAYING.with(Cell::get)
         || yes![v, isLoading]
         || !youtube(&web::address())
