@@ -1,0 +1,23 @@
+[package]
+name = "ytzoom"
+version = "0.3.1"
+edition = "2021"
+license = "MIT"
+
+[[bin]]
+name = "ytZoom"
+path = "src/main.rs"
+
+[dependencies]
+objc = "0.2.7"
+block = "0.1.6"
+cocoa-foundation = "0.2"
+url = "=2.5.4"
+serde_json = "1"
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
